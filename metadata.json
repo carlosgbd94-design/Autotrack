@@ -1,0 +1,6 @@
+{
+  "name": "AutoTrack",
+  "description": "Smart vehicle tracker and management tool with iOS-like glassmorphism design.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
