@@ -16,3 +16,7 @@
 local.properties
 .env
 debug.keystore
+
+# Local release build outputs and keystores
+.build-outputs/
+Keystore/
