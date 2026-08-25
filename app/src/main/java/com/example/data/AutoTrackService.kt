@@ -21,6 +21,7 @@ class AutoTrackService : Service() {
     private var startTimestamp = 0L
     private var totalDistanceKm = 0f
     private var lastLocation: Location? = null
+    private var isTracking = false
 
     private val serviceScope = CoroutineScope(Dispatchers.IO)
 
@@ -30,14 +31,19 @@ class AutoTrackService : Service() {
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
-        startTimestamp = System.currentTimeMillis()
-        totalDistanceKm = 0f
-        lastLocation = null
-
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
             startForeground(NOTIFICATION_ID, createNotification("AutoTrack: Monitoreando viaje...", "Iniciando registro de trayecto GPS."))
         }
-        startLocationUpdates()
+
+        // A second ACL_CONNECTED broadcast (e.g. a brief BT hiccup) must not reset an
+        // already-running trip's distance/time counters.
+        if (!isTracking) {
+            isTracking = true
+            startTimestamp = System.currentTimeMillis()
+            totalDistanceKm = 0f
+            lastLocation = null
+            startLocationUpdates()
+        }
 
         return START_STICKY
     }
@@ -129,7 +135,15 @@ class AutoTrackService : Service() {
     private fun triggerTripFinishedNotification(context: Context, distance: Float, duration: Int) {
         val channelId = "drivesync_bt_channel"
         val manager = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
-        
+
+        // NotificationManager silently drops any notification posted against a channel that was
+        // never created (no crash, no log) — this channel must exist before notify() is called.
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            manager.createNotificationChannel(
+                NotificationChannel(channelId, "Viajes Finalizados", NotificationManager.IMPORTANCE_HIGH)
+            )
+        }
+
         val notification = NotificationCompat.Builder(context, channelId)
             .setSmallIcon(android.R.drawable.stat_sys_data_bluetooth)
             .setContentTitle("🚗 Viaje Finalizado")

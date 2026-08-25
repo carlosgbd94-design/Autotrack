@@ -62,7 +62,7 @@ data class DashboardTrip(
 )
 
 @Composable
-fun DashboardScreen(modifier: Modifier = Modifier) {
+fun DashboardScreen(modifier: Modifier = Modifier, onNavigateToVehicle: () -> Unit = {}) {
     val context = LocalContext.current
     val haptic = LocalHapticFeedback.current
     val scope = rememberCoroutineScope()
@@ -139,7 +139,15 @@ fun DashboardScreen(modifier: Modifier = Modifier) {
     val bluetoothAdapter = remember { android.bluetooth.BluetoothAdapter.getDefaultAdapter() }
     var isBluetoothEnabled by remember { mutableStateOf(bluetoothAdapter?.isEnabled == true) }
     var linkedDeviceName by remember { mutableStateOf(PreferenceManager.getLinkedBluetoothDevice(context)) }
-    var isDeviceConnected by remember { mutableStateOf(linkedDeviceName != null) }
+    // Reflects the last ACL connect/disconnect the BluetoothReceiver actually observed for the
+    // linked device, not just whether one has been configured.
+    var isDeviceConnected by remember { mutableStateOf(PreferenceManager.isBluetoothCurrentlyConnected(context)) }
+
+    LaunchedEffect(Unit) {
+        linkedDeviceName = PreferenceManager.getLinkedBluetoothDevice(context)
+        isDeviceConnected = PreferenceManager.isBluetoothCurrentlyConnected(context)
+        isBluetoothEnabled = bluetoothAdapter?.isEnabled == true
+    }
 
     // Room Database access
     val repository = remember { AppDatabase.getRepository(context) }
@@ -243,6 +251,10 @@ fun DashboardScreen(modifier: Modifier = Modifier) {
                         .height(40.dp)
                         .background(MaterialTheme.colorScheme.onBackground.copy(0.05f), RoundedCornerShape(50))
                         .border(1.dp, MaterialTheme.colorScheme.onBackground.copy(0.12f), RoundedCornerShape(50))
+                        .clickable(enabled = linkedDeviceName == null) {
+                            haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                            onNavigateToVehicle()
+                        }
                         .padding(horizontal = 12.dp),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
@@ -251,7 +263,11 @@ fun DashboardScreen(modifier: Modifier = Modifier) {
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                         Box(modifier = Modifier.size(6.dp).background(if (isDeviceConnected && isBluetoothEnabled) Color(0xFF4ADE80) else Color(0xFFF87171), CircleShape))
                         Text(
-                            text = if (isBluetoothEnabled && linkedDeviceName != null) linkedDeviceName!!.uppercase() else "AUTOCONECTADO",
+                            text = when {
+                                linkedDeviceName == null -> "SIN VINCULAR"
+                                isDeviceConnected && isBluetoothEnabled -> linkedDeviceName!!.uppercase()
+                                else -> "DESCONECTADO"
+                            },
                             fontSize = 12.sp,
                             fontWeight = FontWeight.SemiBold,
                             color = MaterialTheme.colorScheme.onBackground

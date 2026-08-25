@@ -45,14 +45,34 @@ object PreferenceManager {
         }
     }
 
-    fun saveLinkedBluetoothDevice(context: Context, deviceName: String?) {
+    fun saveLinkedBluetoothDevice(context: Context, address: String?, name: String?) {
         val prefs = context.getSharedPreferences("vehicle_prefs", Context.MODE_PRIVATE)
-        prefs.edit().putString("linked_bt_device", deviceName).apply()
+        prefs.edit().apply {
+            putString("linked_bt_address", address)
+            putString("linked_bt_device", name)
+            apply()
+        }
+    }
+
+    /** Stable identifier used to match the car's Bluetooth broadcasts. Address survives even if BLUETOOTH_CONNECT is revoked, since reading a device's own name requires that permission but reading its address does not. */
+    fun getLinkedBluetoothAddress(context: Context): String? {
+        val prefs = context.getSharedPreferences("vehicle_prefs", Context.MODE_PRIVATE)
+        return prefs.getString("linked_bt_address", null)
     }
 
     fun getLinkedBluetoothDevice(context: Context): String? {
         val prefs = context.getSharedPreferences("vehicle_prefs", Context.MODE_PRIVATE)
         return prefs.getString("linked_bt_device", null)
+    }
+
+    fun saveBluetoothConnectionState(context: Context, isConnected: Boolean) {
+        val prefs = context.getSharedPreferences("vehicle_prefs", Context.MODE_PRIVATE)
+        prefs.edit().putBoolean("bt_is_connected", isConnected).apply()
+    }
+
+    fun isBluetoothCurrentlyConnected(context: Context): Boolean {
+        val prefs = context.getSharedPreferences("vehicle_prefs", Context.MODE_PRIVATE)
+        return prefs.getBoolean("bt_is_connected", false)
     }
 
     fun saveOilChangeDate(context: Context, timestamp: Long) {

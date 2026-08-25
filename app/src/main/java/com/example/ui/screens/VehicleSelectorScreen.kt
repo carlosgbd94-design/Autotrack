@@ -1,15 +1,34 @@
 package com.example.ui.screens
 
+import android.Manifest
+import android.bluetooth.BluetoothAdapter
+import android.bluetooth.BluetoothDevice
+import android.content.Context
+import android.content.Intent
+import android.content.pm.PackageManager
+import android.net.Uri
+import android.os.Build
+import android.os.PowerManager
+import android.provider.Settings
 import android.widget.Toast
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Bluetooth
+import androidx.compose.material.icons.filled.BluetoothDisabled
 import androidx.compose.material.icons.filled.CheckCircle
+import androidx.compose.material.icons.filled.LinkOff
+import androidx.compose.material.icons.filled.BatteryChargingFull
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -21,8 +40,10 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.core.content.ContextCompat
 import com.example.data.PreferenceManager
 import com.example.ui.theme.LiquidBlue
+import com.example.ui.theme.LiquidGreen
 
 // Comprehensive structural model of commercial vehicles
 data class ModelInfo(
@@ -289,6 +310,220 @@ fun VehicleSelectorScreen(modifier: Modifier = Modifier) {
                 }
             }
         }
+
+        Spacer(modifier = Modifier.height(20.dp))
+
+        BluetoothLinkCard()
+
         Spacer(modifier = Modifier.height(220.dp))
+    }
+}
+
+@Composable
+private fun BluetoothLinkCard() {
+    val context = LocalContext.current
+    val haptic = LocalHapticFeedback.current
+
+    var hasBtPermission by remember {
+        mutableStateOf(
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                ContextCompat.checkSelfPermission(context, Manifest.permission.BLUETOOTH_CONNECT) == PackageManager.PERMISSION_GRANTED
+            } else true
+        )
+    }
+    val btPermissionLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestPermission()
+    ) { granted -> hasBtPermission = granted }
+
+    val bluetoothAdapter = remember { BluetoothAdapter.getDefaultAdapter() }
+    var linkedAddress by remember { mutableStateOf(PreferenceManager.getLinkedBluetoothAddress(context)) }
+    var linkedName by remember { mutableStateOf(PreferenceManager.getLinkedBluetoothDevice(context)) }
+    var showDevicePicker by remember { mutableStateOf(false) }
+
+    var isIgnoringBatteryOptimizations by remember {
+        mutableStateOf(
+            (context.getSystemService(Context.POWER_SERVICE) as PowerManager)
+                .isIgnoringBatteryOptimizations(context.packageName)
+        )
+    }
+
+    Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .background(MaterialTheme.colorScheme.onBackground.copy(0.04f), RoundedCornerShape(24.dp))
+            .border(1.dp, MaterialTheme.colorScheme.onBackground.copy(0.12f), RoundedCornerShape(24.dp))
+            .padding(20.dp)
+    ) {
+        Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
+            Text(
+                "VINCULACIÓN BLUETOOTH DEL AUTO",
+                fontSize = 11.sp,
+                fontWeight = FontWeight.Bold,
+                color = LiquidGreen,
+                letterSpacing = 1.sp
+            )
+            Text(
+                "AutoTrack inicia el registro de viajes automáticamente en cuanto tu teléfono se conecta al Bluetooth del auto. Selecciona el dispositivo emparejado que corresponde a tu vehículo.",
+                fontSize = 12.sp,
+                lineHeight = 16.sp,
+                color = MaterialTheme.colorScheme.onBackground.copy(0.6f)
+            )
+
+            when {
+                bluetoothAdapter == null -> {
+                    Text(
+                        "Este dispositivo no cuenta con hardware Bluetooth.",
+                        fontSize = 12.sp,
+                        color = Color(0xFFF87171)
+                    )
+                }
+                !hasBtPermission -> {
+                    Button(
+                        onClick = {
+                            haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                            btPermissionLauncher.launch(Manifest.permission.BLUETOOTH_CONNECT)
+                        },
+                        colors = ButtonDefaults.buttonColors(containerColor = LiquidBlue),
+                        shape = RoundedCornerShape(16.dp)
+                    ) {
+                        Icon(Icons.Default.Bluetooth, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Spacer(Modifier.width(8.dp))
+                        Text("Conceder permiso de Bluetooth")
+                    }
+                }
+                !bluetoothAdapter.isEnabled -> {
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        Icon(Icons.Default.BluetoothDisabled, contentDescription = null, tint = Color(0xFFF87171))
+                        Text("Bluetooth desactivado. Actívalo para vincular tu auto.", fontSize = 12.sp, color = MaterialTheme.colorScheme.onBackground.copy(0.7f))
+                    }
+                    TextButton(onClick = { context.startActivity(Intent(Settings.ACTION_BLUETOOTH_SETTINGS)) }) {
+                        Text("Abrir ajustes de Bluetooth", fontWeight = FontWeight.Bold)
+                    }
+                }
+                else -> {
+                    if (linkedAddress != null) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .background(LiquidGreen.copy(0.12f), RoundedCornerShape(16.dp))
+                                .padding(14.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                                Icon(Icons.Default.Bluetooth, contentDescription = null, tint = LiquidGreen)
+                                Column {
+                                    Text(linkedName ?: "Dispositivo vinculado", fontWeight = FontWeight.Bold, fontSize = 13.sp, color = MaterialTheme.colorScheme.onBackground)
+                                    Text(linkedAddress ?: "", fontSize = 10.sp, color = MaterialTheme.colorScheme.onBackground.copy(0.5f))
+                                }
+                            }
+                            IconButton(onClick = {
+                                haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                                PreferenceManager.saveLinkedBluetoothDevice(context, null, null)
+                                PreferenceManager.saveBluetoothConnectionState(context, false)
+                                linkedAddress = null
+                                linkedName = null
+                                Toast.makeText(context, "Vinculación eliminada", Toast.LENGTH_SHORT).show()
+                            }) {
+                                Icon(Icons.Default.LinkOff, contentDescription = "Quitar vinculación", tint = Color(0xFFF87171))
+                            }
+                        }
+                    }
+
+                    Button(
+                        onClick = {
+                            haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                            showDevicePicker = true
+                        },
+                        modifier = Modifier.fillMaxWidth().height(52.dp),
+                        colors = ButtonDefaults.buttonColors(containerColor = LiquidBlue),
+                        shape = RoundedCornerShape(16.dp)
+                    ) {
+                        Icon(Icons.Default.Bluetooth, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Spacer(Modifier.width(8.dp))
+                        Text(if (linkedAddress != null) "Cambiar dispositivo" else "Vincular Bluetooth del auto", fontWeight = FontWeight.Bold)
+                    }
+                }
+            }
+
+            if (!isIgnoringBatteryOptimizations) {
+                Box(modifier = Modifier.fillMaxWidth().height(1.dp).background(MaterialTheme.colorScheme.onBackground.copy(0.08f)))
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Icon(Icons.Default.BatteryChargingFull, contentDescription = null, tint = Color(0xFFFBBF24))
+                    Text(
+                        "El ahorro de batería del sistema puede impedir que el registro automático arranque. Desactívalo para AutoTrack.",
+                        fontSize = 11.sp,
+                        lineHeight = 14.sp,
+                        color = MaterialTheme.colorScheme.onBackground.copy(0.7f)
+                    )
+                }
+                TextButton(onClick = {
+                    try {
+                        context.startActivity(
+                            Intent(
+                                Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS,
+                                Uri.parse("package:${context.packageName}")
+                            )
+                        )
+                    } catch (e: Exception) {
+                        context.startActivity(Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS))
+                    }
+                }) {
+                    Text("Desactivar optimización de batería", fontWeight = FontWeight.Bold, color = Color(0xFFFBBF24))
+                }
+            }
+        }
+    }
+
+    if (showDevicePicker && bluetoothAdapter != null && hasBtPermission) {
+        val pairedDevices: List<BluetoothDevice> = remember(showDevicePicker) {
+            try {
+                bluetoothAdapter.bondedDevices?.toList() ?: emptyList()
+            } catch (e: SecurityException) {
+                emptyList()
+            }
+        }
+
+        AlertDialog(
+            onDismissRequest = { showDevicePicker = false },
+            title = { Text("Selecciona el Bluetooth de tu auto", fontWeight = FontWeight.Bold) },
+            text = {
+                if (pairedDevices.isEmpty()) {
+                    Text(
+                        "No hay dispositivos emparejados. Empareja el manos libres o sistema multimedia de tu auto desde los ajustes de Bluetooth del teléfono y vuelve a intentarlo.",
+                        fontSize = 13.sp
+                    )
+                } else {
+                    LazyColumn(modifier = Modifier.heightIn(max = 320.dp)) {
+                        items(pairedDevices) { device ->
+                            val name = try { device.name } catch (e: SecurityException) { null } ?: "Dispositivo desconocido"
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clickable {
+                                        PreferenceManager.saveLinkedBluetoothDevice(context, device.address, name)
+                                        linkedAddress = device.address
+                                        linkedName = name
+                                        showDevicePicker = false
+                                        Toast.makeText(context, "🔗 Vinculado a $name", Toast.LENGTH_SHORT).show()
+                                    }
+                                    .padding(vertical = 12.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(12.dp)
+                            ) {
+                                Box(modifier = Modifier.size(8.dp).background(LiquidBlue, CircleShape))
+                                Column {
+                                    Text(name, fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
+                                    Text(device.address, fontSize = 11.sp, color = Color.Gray)
+                                }
+                            }
+                        }
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = { showDevicePicker = false }) { Text("Cerrar") }
+            }
+        )
     }
 }

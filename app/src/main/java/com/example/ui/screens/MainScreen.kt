@@ -94,7 +94,13 @@ fun MainScreen() {
                 startDestination = "dashboard",
                 modifier = Modifier.fillMaxSize()
             ) {
-                composable("dashboard") { DashboardScreen() }
+                composable("dashboard") {
+                    DashboardScreen(onNavigateToVehicle = {
+                        navController.navigate("vehicle") {
+                            launchSingleTop = true
+                        }
+                    })
+                }
                 composable("drive") { MediaMapStubScreen() }
                 composable("vehicle") { VehicleSelectorScreen() }
                 composable("service") { MaintenanceScreen() }
