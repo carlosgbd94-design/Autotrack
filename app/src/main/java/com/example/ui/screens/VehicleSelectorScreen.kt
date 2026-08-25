@@ -41,6 +41,7 @@ import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.core.content.ContextCompat
+import com.example.data.BluetoothDeviceClassifier
 import com.example.data.PreferenceManager
 import com.example.ui.theme.LiquidBlue
 import com.example.ui.theme.LiquidGreen
@@ -363,7 +364,7 @@ private fun BluetoothLinkCard() {
                 letterSpacing = 1.sp
             )
             Text(
-                "AutoTrack inicia el registro de viajes automáticamente en cuanto tu teléfono se conecta al Bluetooth del auto. Selecciona el dispositivo emparejado que corresponde a tu vehículo.",
+                "AutoTrack lee el tipo de hardware (Class of Device) que cada accesorio Bluetooth reporta al emparejarse para distinguir un manos libres de auto de unos audífonos o una bocina, y así detectar automáticamente cuál de tus dispositivos emparejados es tu vehículo.",
                 fontSize = 12.sp,
                 lineHeight = 16.sp,
                 color = MaterialTheme.colorScheme.onBackground.copy(0.6f)
@@ -428,6 +429,43 @@ private fun BluetoothLinkCard() {
                                 Icon(Icons.Default.LinkOff, contentDescription = "Quitar vinculación", tint = Color(0xFFF87171))
                             }
                         }
+                    } else {
+                        // Auto-detección real: usamos la Class of Device (CoD) que cada accesorio
+                        // Bluetooth reporta al emparejarse — es la "credencial" de hardware que
+                        // distingue un manos libres de auto de unos audífonos o una bocina.
+                        val autoDetectedCar = remember(showDevicePicker) {
+                            try {
+                                bluetoothAdapter.bondedDevices
+                                    ?.firstOrNull { BluetoothDeviceClassifier.classify(it) == BluetoothDeviceClassifier.Kind.CAR }
+                            } catch (e: SecurityException) {
+                                null
+                            }
+                        }
+                        if (autoDetectedCar != null) {
+                            val detectedName = try { autoDetectedCar.name } catch (e: SecurityException) { null } ?: "Manos libres detectado"
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .background(LiquidBlue.copy(0.14f), RoundedCornerShape(16.dp))
+                                    .clickable {
+                                        PreferenceManager.saveLinkedBluetoothDevice(context, autoDetectedCar.address, detectedName)
+                                        linkedAddress = autoDetectedCar.address
+                                        linkedName = detectedName
+                                        haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                                        Toast.makeText(context, "🚗 Vinculado automáticamente a $detectedName", Toast.LENGTH_SHORT).show()
+                                    }
+                                    .padding(14.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(10.dp)
+                            ) {
+                                Icon(Icons.Default.Bluetooth, contentDescription = null, tint = LiquidBlue)
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text("Detectado automáticamente por tipo de hardware", fontSize = 10.sp, fontWeight = FontWeight.Bold, color = LiquidBlue)
+                                    Text(detectedName, fontWeight = FontWeight.Bold, fontSize = 13.sp, color = MaterialTheme.colorScheme.onBackground)
+                                }
+                                Text("Vincular", fontSize = 12.sp, fontWeight = FontWeight.Bold, color = LiquidBlue)
+                            }
+                        }
                     }
 
                     Button(
@@ -441,7 +479,7 @@ private fun BluetoothLinkCard() {
                     ) {
                         Icon(Icons.Default.Bluetooth, contentDescription = null, modifier = Modifier.size(18.dp))
                         Spacer(Modifier.width(8.dp))
-                        Text(if (linkedAddress != null) "Cambiar dispositivo" else "Vincular Bluetooth del auto", fontWeight = FontWeight.Bold)
+                        Text(if (linkedAddress != null) "Cambiar dispositivo" else "Elegir de la lista manualmente", fontWeight = FontWeight.Bold)
                     }
                 }
             }
@@ -475,10 +513,15 @@ private fun BluetoothLinkCard() {
         }
     }
 
+    Spacer(modifier = Modifier.height(20.dp))
+
+    BluetoothDiagnosticsCard(linkedAddress = linkedAddress, hasBtPermission = hasBtPermission, isIgnoringBatteryOptimizations = isIgnoringBatteryOptimizations)
+
     if (showDevicePicker && bluetoothAdapter != null && hasBtPermission) {
         val pairedDevices: List<BluetoothDevice> = remember(showDevicePicker) {
             try {
-                bluetoothAdapter.bondedDevices?.toList() ?: emptyList()
+                (bluetoothAdapter.bondedDevices?.toList() ?: emptyList())
+                    .sortedBy { BluetoothDeviceClassifier.classify(it) != BluetoothDeviceClassifier.Kind.CAR }
             } catch (e: SecurityException) {
                 emptyList()
             }
@@ -497,6 +540,7 @@ private fun BluetoothLinkCard() {
                     LazyColumn(modifier = Modifier.heightIn(max = 320.dp)) {
                         items(pairedDevices) { device ->
                             val name = try { device.name } catch (e: SecurityException) { null } ?: "Dispositivo desconocido"
+                            val kind = BluetoothDeviceClassifier.classify(device)
                             Row(
                                 modifier = Modifier
                                     .fillMaxWidth()
@@ -511,10 +555,11 @@ private fun BluetoothLinkCard() {
                                 verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.spacedBy(12.dp)
                             ) {
-                                Box(modifier = Modifier.size(8.dp).background(LiquidBlue, CircleShape))
+                                Box(modifier = Modifier.size(8.dp).background(if (kind == BluetoothDeviceClassifier.Kind.CAR) LiquidGreen else LiquidBlue, CircleShape))
                                 Column {
                                     Text(name, fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
                                     Text(device.address, fontSize = 11.sp, color = Color.Gray)
+                                    Text(BluetoothDeviceClassifier.label(kind), fontSize = 10.sp, color = if (kind == BluetoothDeviceClassifier.Kind.CAR) LiquidGreen else MaterialTheme.colorScheme.onBackground.copy(0.5f))
                                 }
                             }
                         }
@@ -525,5 +570,94 @@ private fun BluetoothLinkCard() {
                 TextButton(onClick = { showDevicePicker = false }) { Text("Cerrar") }
             }
         )
+    }
+}
+
+@Composable
+private fun BluetoothDiagnosticsCard(
+    linkedAddress: String?,
+    hasBtPermission: Boolean,
+    isIgnoringBatteryOptimizations: Boolean
+) {
+    val context = LocalContext.current
+    var lastEvent by remember { mutableStateOf(PreferenceManager.getLastBluetoothEvent(context)) }
+    var trackingActive by remember { mutableStateOf(PreferenceManager.isTrackingServiceActive(context)) }
+
+    // Re-read from disk every time this card is (re)composed — e.g. after coming back from
+    // linking a device, or after returning to the app once you've actually driven with the
+    // car's Bluetooth connected — so this reflects what the receiver really saw, not a
+    // snapshot frozen at first launch.
+    LaunchedEffect(Unit) {
+        lastEvent = PreferenceManager.getLastBluetoothEvent(context)
+        trackingActive = PreferenceManager.isTrackingServiceActive(context)
+    }
+
+    val sdf = remember { java.text.SimpleDateFormat("dd MMM HH:mm:ss", java.util.Locale.getDefault()) }
+
+    Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .background(MaterialTheme.colorScheme.onBackground.copy(0.04f), RoundedCornerShape(24.dp))
+            .border(1.dp, MaterialTheme.colorScheme.onBackground.copy(0.12f), RoundedCornerShape(24.dp))
+            .padding(20.dp)
+    ) {
+        Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            Text(
+                "DIAGNÓSTICO DE CONEXIÓN",
+                fontSize = 11.sp,
+                fontWeight = FontWeight.Bold,
+                color = MaterialTheme.colorScheme.onBackground.copy(0.5f),
+                letterSpacing = 1.sp
+            )
+
+            DiagnosticRow("Permiso Bluetooth concedido", hasBtPermission)
+            DiagnosticRow("Ahorro de batería desactivado", isIgnoringBatteryOptimizations)
+            DiagnosticRow("Dispositivo vinculado", linkedAddress != null)
+            DiagnosticRow("Servicio de rastreo GPS activo ahora", trackingActive)
+
+            Box(modifier = Modifier.fillMaxWidth().height(1.dp).background(MaterialTheme.colorScheme.onBackground.copy(0.08f)))
+
+            if (lastEvent == null) {
+                Text(
+                    "Aún no se ha detectado ningún evento de conexión/desconexión Bluetooth desde que se instaló la app.",
+                    fontSize = 12.sp,
+                    color = MaterialTheme.colorScheme.onBackground.copy(0.6f)
+                )
+            } else {
+                val event = lastEvent!!
+                val matchesLinked = linkedAddress != null && event.address?.equals(linkedAddress, ignoreCase = true) == true
+                Text("ÚLTIMO EVENTO BLUETOOTH DETECTADO", fontSize = 10.sp, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onBackground.copy(0.5f))
+                Text(
+                    "${event.action} · ${event.name ?: "sin nombre"} · ${event.address ?: "sin dirección"}",
+                    fontSize = 12.sp,
+                    color = MaterialTheme.colorScheme.onBackground
+                )
+                Text(sdf.format(java.util.Date(event.timestamp)), fontSize = 11.sp, color = MaterialTheme.colorScheme.onBackground.copy(0.5f))
+                if (linkedAddress != null && !matchesLinked && !event.action.startsWith("START_SERVICE_FAILED")) {
+                    Text(
+                        "⚠️ Esta dirección no coincide con el dispositivo vinculado. Es probable que hayas emparejado o seleccionado un Bluetooth distinto al que realmente usa tu auto — vuelve a vincular eligiendo este dispositivo.",
+                        fontSize = 11.sp,
+                        lineHeight = 15.sp,
+                        color = Color(0xFFFBBF24)
+                    )
+                }
+                if (event.action.startsWith("START_SERVICE_FAILED")) {
+                    Text(
+                        "⚠️ El sistema Android bloqueó el arranque del servicio de rastreo en segundo plano: ${event.action}",
+                        fontSize = 11.sp,
+                        lineHeight = 15.sp,
+                        color = Color(0xFFF87171)
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun DiagnosticRow(label: String, ok: Boolean) {
+    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+        Box(modifier = Modifier.size(8.dp).background(if (ok) LiquidGreen else Color(0xFFF87171), CircleShape))
+        Text(label, fontSize = 12.sp, color = MaterialTheme.colorScheme.onBackground.copy(0.8f))
     }
 }

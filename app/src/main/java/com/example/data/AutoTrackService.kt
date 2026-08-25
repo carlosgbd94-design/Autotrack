@@ -35,6 +35,8 @@ class AutoTrackService : Service() {
             startForeground(NOTIFICATION_ID, createNotification("AutoTrack: Monitoreando viaje...", "Iniciando registro de trayecto GPS."))
         }
 
+        PreferenceManager.saveTrackingServiceActive(applicationContext, true)
+
         // A second ACL_CONNECTED broadcast (e.g. a brief BT hiccup) must not reset an
         // already-running trip's distance/time counters.
         if (!isTracking) {
@@ -107,6 +109,7 @@ class AutoTrackService : Service() {
 
     override fun onDestroy() {
         super.onDestroy()
+        PreferenceManager.saveTrackingServiceActive(applicationContext, false)
         locationCallback?.let {
             fusedLocationClient.removeLocationUpdates(it)
         }

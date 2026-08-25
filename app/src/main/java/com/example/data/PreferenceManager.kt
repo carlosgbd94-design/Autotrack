@@ -75,6 +75,46 @@ object PreferenceManager {
         return prefs.getBoolean("bt_is_connected", false)
     }
 
+    /**
+     * Every ACL event the receiver ever sees is logged here, whether or not it matched the
+     * linked device — this is what lets the in-app diagnostics screen tell "the receiver never
+     * fired" apart from "it fired for the wrong device" without needing adb/logcat.
+     */
+    fun saveLastBluetoothEvent(context: Context, action: String, address: String?, name: String?) {
+        val prefs = context.getSharedPreferences("vehicle_prefs", Context.MODE_PRIVATE)
+        prefs.edit().apply {
+            putString("last_bt_event_action", action)
+            putString("last_bt_event_address", address)
+            putString("last_bt_event_name", name)
+            putLong("last_bt_event_timestamp", System.currentTimeMillis())
+            apply()
+        }
+    }
+
+    data class LastBluetoothEvent(val action: String, val address: String?, val name: String?, val timestamp: Long)
+
+    fun getLastBluetoothEvent(context: Context): LastBluetoothEvent? {
+        val prefs = context.getSharedPreferences("vehicle_prefs", Context.MODE_PRIVATE)
+        val timestamp = prefs.getLong("last_bt_event_timestamp", 0L)
+        if (timestamp == 0L) return null
+        return LastBluetoothEvent(
+            action = prefs.getString("last_bt_event_action", "") ?: "",
+            address = prefs.getString("last_bt_event_address", null),
+            name = prefs.getString("last_bt_event_name", null),
+            timestamp = timestamp
+        )
+    }
+
+    fun saveTrackingServiceActive(context: Context, isActive: Boolean) {
+        val prefs = context.getSharedPreferences("vehicle_prefs", Context.MODE_PRIVATE)
+        prefs.edit().putBoolean("tracking_service_active", isActive).apply()
+    }
+
+    fun isTrackingServiceActive(context: Context): Boolean {
+        val prefs = context.getSharedPreferences("vehicle_prefs", Context.MODE_PRIVATE)
+        return prefs.getBoolean("tracking_service_active", false)
+    }
+
     fun saveOilChangeDate(context: Context, timestamp: Long) {
         val prefs = context.getSharedPreferences("vehicle_prefs", Context.MODE_PRIVATE)
         prefs.edit().putLong("oil_change_date", timestamp).apply()

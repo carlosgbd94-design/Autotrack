@@ -24,6 +24,10 @@ class BluetoothReceiver : BroadcastReceiver() {
             return
         }
 
+        if (action != BluetoothDevice.ACTION_ACL_CONNECTED && action != BluetoothDevice.ACTION_ACL_DISCONNECTED) {
+            return
+        }
+
         val device: BluetoothDevice? = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
             intent.getParcelableExtra(BluetoothDevice.EXTRA_DEVICE, BluetoothDevice::class.java)
         } else {
@@ -35,7 +39,14 @@ class BluetoothReceiver : BroadcastReceiver() {
         // permission, while getName() requires BLUETOOTH_CONNECT and silently returns null if the
         // user later revokes it — matching by address keeps auto-tracking alive either way.
         val deviceAddress = device?.address
+        val deviceName = try { device?.name } catch (e: SecurityException) { null }
         val linkedAddress = PreferenceManager.getLinkedBluetoothAddress(context)
+
+        // Record every ACL event this receiver sees, matched or not. Without this, "auto-tracking
+        // never starts" and "the receiver never even fires" are indistinguishable from the phone —
+        // this is what the in-app diagnostics panel reads instead of requiring logcat.
+        PreferenceManager.saveLastBluetoothEvent(context, action ?: "unknown", deviceAddress, deviceName)
+        Log.d("BluetoothReceiver", "ACL event: action=$action address=$deviceAddress name=$deviceName linked=$linkedAddress")
 
         if (deviceAddress != null && linkedAddress != null && deviceAddress.equals(linkedAddress, ignoreCase = true)) {
             when (action) {
@@ -43,10 +54,23 @@ class BluetoothReceiver : BroadcastReceiver() {
                     Log.d("BluetoothReceiver", "Vehicle BT connected: $deviceAddress. Auto-starting Fused GPS tracking service.")
                     PreferenceManager.saveBluetoothConnectionState(context, true)
                     val serviceIntent = Intent(context, AutoTrackService::class.java)
-                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-                        context.startForegroundService(serviceIntent)
-                    } else {
-                        context.startService(serviceIntent)
+                    try {
+                        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                            context.startForegroundService(serviceIntent)
+                        } else {
+                            context.startService(serviceIntent)
+                        }
+                    } catch (e: Exception) {
+                        // A BroadcastReceiver has no UI to surface this on, and an uncaught
+                        // exception here would otherwise fail completely silently from the
+                        // user's perspective — record it so the diagnostics screen can show it.
+                        Log.e("BluetoothReceiver", "Failed to start AutoTrackService", e)
+                        PreferenceManager.saveLastBluetoothEvent(
+                            context,
+                            "START_SERVICE_FAILED: ${e.javaClass.simpleName}: ${e.message}",
+                            deviceAddress,
+                            deviceName
+                        )
                     }
                 }
                 BluetoothDevice.ACTION_ACL_DISCONNECTED -> {
